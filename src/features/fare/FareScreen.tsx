@@ -54,7 +54,7 @@ function AnimatedRoutePanel({ expanded, children }: { expanded: boolean; childre
 const categories: [FareCategory, string][] = [["REGULAR", "Regular"], ["STUDENT", "Student"], ["SENIOR", "Senior Citizen"], ["PWD", "PWD"]];
 const money = (value: number) => "₱" + value.toFixed(2);
 
-export function FareScreen({ onClose }: { onClose?: () => void } = {}) {
+export function FareScreen() {
   const { isLight } = useCommuterTheme();
   const ink = isLight ? "#111827" : "#FFFFFF";
   const muted = isLight ? "#64748B" : "#94A3B8";
@@ -115,10 +115,7 @@ export function FareScreen({ onClose }: { onClose?: () => void } = {}) {
   };
   return <KeyboardAvoidingView style={[s.screen, { backgroundColor: background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <View style={[s.header, { backgroundColor: surface, borderColor: border }]}>
-      <View style={[s.row, { justifyContent: "space-between" }]}>
-        <Text accessibilityRole="header" style={[s.title, { color: ink, flex: 1 }]}>Fare Calculator</Text>
-        {onClose && <Pressable accessibilityRole="button" accessibilityLabel="Close Fare Matrix" onPress={onClose} style={{ width: 44, height: 44, flexShrink: 0, alignItems: "center", justifyContent: "center" }}><FareIcon name="close" color={muted} /></Pressable>}
-      </View>
+      <Text accessibilityRole="header" style={[s.title, { color: ink }]}>Fare Calculator</Text>
       {!routePanelOpen && <Text style={[s.small, { color: muted, paddingVertical: 8 }]}>{selectedCategoryLabel}</Text>}
       <AnimatedRoutePanel expanded={routePanelOpen}>
       <Text style={[s.small, { color: muted, paddingBottom: 10 }]}>Pickup, drop-off & commuter type</Text>

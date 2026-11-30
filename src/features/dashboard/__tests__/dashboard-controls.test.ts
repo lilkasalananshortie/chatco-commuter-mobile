@@ -5,24 +5,31 @@ import { HailRangeHint } from "../HailRangeHint";
 import { NearbyUnitsCard } from "../NearbyUnitsCard";
 import { COLLAPSED_TOOLS_HEIGHT, hailDockBottom, newlyNearbyVehicle, toolsSheetCollapsedOffset } from "../dashboard-ui";
 import { Linking } from "react-native";
+import { commuterService } from "../../../core/api/commuter-service";
+import { HailRouteConfirmModal } from "../HailRouteConfirmModal";
+import { TripDirectionButton, TripDirectionModal } from "../TripDirectionModal";
+import { findSentHail } from "../sent-hail";
 let mockStates: any[] = [], mockIndex = 0;
+let mockRoute = { route: "FORWARD", ready: true, saveRoute: jest.fn() };
+let mockHold: () => void = () => {};
 jest.mock("react", () => ({ ...jest.requireActual("react"), useEffect: () => {}, useMemo: (fn: () => unknown) => fn(), useCallback: (fn: unknown) => fn, useRef: (value: unknown) => ({ current: value }),
   useState: (initial: unknown) => { const index = mockIndex++; if (!(index in mockStates)) mockStates[index] = typeof initial === "function" ? initial() : initial; return [mockStates[index], (value: any) => { mockStates[index] = typeof value === "function" ? value(mockStates[index]) : value; }]; },
 }));
-jest.mock("react-native", () => ({ View: "View", TouchableOpacity: "Button", Modal: "Modal", Linking: { openSettings: jest.fn().mockResolvedValue(undefined) }, ActivityIndicator: "Spinner", ScrollView: "Scroll", Image: "Image", Pressable: "Pressable", Animated: { View: "AnimatedView", Value: class { setValue() {} interpolate() { return 0; } } }, Easing: { inOut: (value: unknown) => value, out: (value: unknown) => value, ease: 1, linear: 2 }, Platform: { OS: "android" }, AppState: {}, Vibration: {}, StyleSheet: { create: (value: unknown) => value, absoluteFill: {} }, useWindowDimensions: () => ({ width: 390, height: 844 }) }));
+jest.mock("react-native", () => ({ View: "View", TouchableOpacity: "Button", Modal: "Modal", Linking: { openSettings: jest.fn().mockResolvedValue(undefined) }, ActivityIndicator: "Spinner", ScrollView: "Scroll", Image: "Image", Pressable: "Pressable", Animated: { View: "AnimatedView", Value: class { setValue() {} interpolate() { return 0; } } }, Easing: { inOut: (value: unknown) => value, out: (value: unknown) => value, ease: 1, linear: 2 }, Platform: { OS: "android" }, AppState: {}, Vibration: { vibrate: jest.fn() }, StyleSheet: { create: (value: unknown) => value, absoluteFill: {} }, useWindowDimensions: () => ({ width: 390, height: 844 }) }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 24, bottom: 12 }) }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: "Icon" }));
+jest.mock("@expo/vector-icons/Ionicons", () => ({ __esModule: true, default: "Icon" }));
 jest.mock("expo-location", () => ({}));
 jest.mock("react-native-svg", () => ({ __esModule: true, default: "Svg", Defs: "Defs", LinearGradient: "Gradient", Stop: "Stop", Rect: "Rect" }));
 jest.mock("../../../core/theme/ThemeProvider", () => ({ useCommuterTheme: () => ({ colors: jest.requireActual("../../../core/theme/colors").commuterColors }) }));
-jest.mock("../../../core/api/commuter-service", () => ({ commuterService: {} }));
+jest.mock("../../../core/api/commuter-service", () => ({ commuterService: { sendHail: jest.fn() } }));
+jest.mock("../useCommuterRoute", () => ({ useCommuterRoute: () => mockRoute }));
 jest.mock("../CommuterLiveMap", () => ({ CommuterLiveMap: "Map" }), { virtual: true });
 jest.mock("../usePublishedRoute", () => ({ usePublishedRoute: () => ({ coordinates: [[14.8, 120.8], [14.9, 120.9]], source: "backend" }) }));
 jest.mock("../dashboard-sounds", () => ({ preloadDashboardSounds: jest.fn(), playDashboardSound: jest.fn() }));
-jest.mock("../../fare/FareSheet", () => ({ FareSheet: "FareSheet" }));
 jest.mock("../PaymentHistoryModal", () => ({ PaymentHistoryModal: "History" }));
 jest.mock("../../../shared/ui/MascotMessage", () => ({ MascotMessage: "Notice" }));
-jest.mock("../useHoldToConfirm", () => ({ useHoldToConfirm: () => ({ holding: false, start: jest.fn(), cancel: jest.fn(), consumeCompleted: () => false }) }));
+jest.mock("../useHoldToConfirm", () => ({ useHoldToConfirm: (confirm: () => void) => { mockHold = confirm; return { holding: false, start: jest.fn(), cancel: jest.fn(), consumeCompleted: () => false }; } }));
 type Element = React.ReactElement<Record<string, any>>;
 function walk(node: any): Element[] { if (Array.isArray(node)) return node.flatMap(walk); if (!React.isValidElement(node)) return []; const element = node as Element; return [element, ...walk(element.props.children)]; }
 const props = { onOpenScan: jest.fn(), onOpenShareRide: jest.fn(), onOpenProfile: jest.fn(), onOpenAnnouncements: jest.fn(), unreadAnnouncements: 3 };
@@ -30,7 +37,7 @@ function render(): Element[] {
   mockIndex = 0;
   return walk(DashboardScreen(props));
 }
-beforeEach(() => { mockStates = []; jest.clearAllMocks(); jest.useFakeTimers(); });
+beforeEach(() => { mockStates = []; mockRoute = { route: "FORWARD", ready: true, saveRoute: jest.fn() }; jest.clearAllMocks(); jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 test("the dashboard avatar opens profile", () => {
   render().find(node => node.props.accessibilityLabel === "View Profile")!.props.onPress();
@@ -192,14 +199,112 @@ test("Android back dismisses hail information without starting a hail", () => {
   expect(help().find(node => node.type === "Modal")!.props.visible).toBe(false);
 });
 
-test("Fare Matrix opens and repeatedly dismisses without replacing Share Ride or Payment History", () => {
-  const open = () => render().find(node => node.props.accessibilityLabel === "Fare Matrix")!.props.onPress();
-  for (let i = 0; i < 3; i++) {
-    open();
-    const sheet = render().find(node => node.type === "FareSheet")!;
-    expect(sheet.props.visible).toBe(true); sheet.props.onClose();
-    expect(render().find(node => node.type === "FareSheet")!.props.visible).toBe(false);
-  }
+const unit = (overrides = {}) => ({ vehicle_id: "unit-1", unit_number: "1", plate_number: "ABC-123", latitude: 14.8501, longitude: 120.85, capacity_status: "AVAILABLE", trip_direction: "FORWARD", updated_at: new Date().toISOString(), ...overrides });
+function standNear(...vehicles: ReturnType<typeof unit>[]) {
+  render(); mockStates[1] = vehicles; mockStates[4] = { latitude: 14.85, longitude: 120.85 }; mockStates[5] = "available";
+  return render();
+}
+const question = () => render().find(node => node.type === HailRouteConfirmModal)!.props;
+const errorShown = (text: string) => render().some(node => node.props.children === text);
+
+test("units going the other way stay on the map but cannot be hailed, and the reason is shown", () => {
+  const tree = standNear(unit({ trip_direction: "REVERSE" }));
+  expect(tree.find(node => node.type === "Map")!.props.vehicles).toHaveLength(1);
+  expect(tree.find(node => node.type === NearbyUnitsCard)!.props).toMatchObject({ vehicles: [], unavailableReason: "other-route" });
+  expect(tree.find(node => node.type === HailRangeHint)!.props.reason).toBe("other-route");
+  expect(tree.find(node => node.props.accessibilityLabel === "Cannot hail")!.props.disabled).toBe(true);
+  expect(tree.some(node => node.props.children === "Other route")).toBe(true);
+  mockHold();
+  expect(question().visible).toBe(false);
+});
+
+test("hailing waits until the saved route has been read", () => {
+  mockRoute.ready = false;
+  expect(standNear(unit()).find(node => node.props.accessibilityLabel === "Cannot hail")!.props.disabled).toBe(true);
+  expect(render().find(node => node.type === TripDirectionButton)!.props.disabled).toBe(true);
+});
+
+test("a completed hold asks for the route first, and No sends nothing", () => {
+  standNear(unit());
+  mockHold();
+  expect(question()).toMatchObject({ visible: true, route: "FORWARD" });
+  expect(commuterService.sendHail).not.toHaveBeenCalled();
+  question().onCancel();
+  expect(question().visible).toBe(false);
+  expect(commuterService.sendHail).not.toHaveBeenCalled();
+});
+
+test("a screen reader's hail action also asks for the route", () => {
+  const button = standNear(unit()).find(node => node.props.accessibilityLabel === "Hail modern jeepney")!;
+  button.props.onAccessibilityAction({ nativeEvent: { actionName: "activate" } });
+  expect(question().visible).toBe(true);
+  expect(commuterService.sendHail).not.toHaveBeenCalled();
+});
+
+test("Yes sends the route to the nearest match and remembers every match", async () => {
+  mockRoute.route = "REVERSE";
+  const hail = { id: "copy-1", status: "PENDING", expires_at: new Date(Date.now() + 180_000).toISOString() };
+  (commuterService.sendHail as jest.Mock).mockResolvedValue(hail);
+  standNear(
+    unit({ vehicle_id: "forward" }),
+    unit({ vehicle_id: "second", latitude: 14.853, trip_direction: "REVERSE" }),
+    unit({ vehicle_id: "nearest", latitude: 14.851, trip_direction: "REVERSE" }),
+  );
+  mockHold();
+  question().onConfirm();
+  await Promise.resolve(); await Promise.resolve();
+  expect(commuterService.sendHail).toHaveBeenCalledTimes(1);
+  expect(commuterService.sendHail).toHaveBeenCalledWith(expect.objectContaining({ vehicle_id: "nearest", trip_direction: "REVERSE" }));
+  expect(findSentHail(undefined, hail as any)).toEqual({ route: "REVERSE", unitIds: ["nearest", "second"] });
+});
+
+test("Yes checks again, so a unit that left, switched, or went stale is not hailed", () => {
+  standNear(unit());
+  mockHold();
+  mockStates[1] = [unit({ trip_direction: "REVERSE" })];
+  question().onConfirm();
+  expect(errorShown("No unit on your route is available to hail right now.")).toBe(true);
+
+  standNear(unit());
+  mockHold();
+  const { onConfirm } = question();
+  jest.setSystemTime(Date.now() + 11 * 60_000);
+  onConfirm();
+  expect(commuterService.sendHail).not.toHaveBeenCalled();
+});
+
+test("the server's wrong-way refusal is shown as is", async () => {
+  const message = "This unit is going the other way.";
+  (commuterService.sendHail as jest.Mock).mockRejectedValue(Object.assign(new Error(message), { response: { status: 422, data: { message } } }));
+  standNear(unit());
+  mockHold();
+  question().onConfirm();
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  expect(errorShown(message)).toBe(true);
+});
+
+test("the route button names the destination and locks while a hail is sent or active", () => {
+  mockRoute.route = "REVERSE";
+  const routeButton = () => render().find(node => node.type === TripDirectionButton)!.props;
+  expect(routeButton()).toMatchObject({ destination: "Calumpit", disabled: false });
+  routeButton().onPress();
+  const { onSave } = render().find(node => node.type === TripDirectionModal)!.props;
+  onSave("FORWARD");
+  expect(mockRoute.saveRoute).toHaveBeenCalledWith("FORWARD");
+
+  const activeIndex = 6, pendingIndex = 7;
+  mockStates[pendingIndex] = true;
+  expect(routeButton().disabled).toBe(true);
+  mockStates[pendingIndex] = false;
+  mockStates[activeIndex] = { id: "hail", status: "PENDING" };
+  expect(routeButton().disabled).toBe(true);
+  // A hail restored while the popup is already open must still block the change.
+  expect(() => render().find(node => node.type === TripDirectionModal)!.props.onSave("FORWARD")).toThrow("active hail");
+  expect(mockRoute.saveRoute).toHaveBeenCalledTimes(1);
+});
+
+test("Home has no Fare Matrix button and keeps Share Ride and Payment History", () => {
+  expect(render().some(node => node.props.accessibilityLabel === "Fare Matrix")).toBe(false);
   expect(render().some(node => node.props.accessibilityLabel === "Payment History")).toBe(true);
   expect(render().some(node => node.props.children === "Share Ride")).toBe(true);
 });

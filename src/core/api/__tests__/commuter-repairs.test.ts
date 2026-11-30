@@ -33,6 +33,21 @@ test("generic user response is not fabricated into a profile", async () => {
   (request as jest.Mock).mockResolvedValue({ id: "owner", role: "COMMUTER" });
   await expect(commuterService.getProfile()).rejects.toThrow("profile");
 });
+test.each(["FORWARD", "REVERSE"] as const)("a %s hail sends its route, which the server requires", async trip_direction => {
+  (post as jest.Mock).mockResolvedValue({ id: "hail", status: "PENDING" });
+  await commuterService.sendHail({ vehicle_id: "unit", trip_direction, commuter_lat: 14.85, commuter_lng: 120.85 });
+  expect(post).toHaveBeenCalledWith("/mobile/commuter/hail", { vehicle_id: "unit", commuter_lat: 14.85, commuter_lng: 120.85, trip_direction });
+});
+test("lost items without photo fields load, and photos or times that are sent are dropped", async () => {
+  (request as jest.Mock).mockResolvedValue({ data: [{ id: "bare" }, { id: "old", image_url: "https://x.test/a.jpg", photos: [{ id: 1, url: "https://x.test/a.jpg" }], estimated_time_lost: "8 AM" }] });
+  const { items } = await commuterService.getLostItems({});
+  expect(items[0]).toMatchObject({ id: "bare", category: "OTHER" });
+  const saved = (await commuterService.getMyWatchlist()).items;
+  (request as jest.Mock).mockResolvedValue({ data: [{ id: "claim", item: { id: "bare" } }, { id: "deleted", item: null }] });
+  const { claims } = await commuterService.getMyClaims();
+  expect(claims.map(claim => claim.item?.id)).toEqual(["bare", undefined]);
+  expect(JSON.stringify([items, saved, claims])).not.toMatch(/x\.test|8 AM/);
+});
 test("signed feedback QR preserves the authoritative shift", async () => {
   (post as jest.Mock).mockResolvedValue({ shift_id: "shift-A", unit_number: "J-01" });
   expect(await commuterService.scanQr("signed-token")).toMatchObject({ shiftId: "shift-A" });

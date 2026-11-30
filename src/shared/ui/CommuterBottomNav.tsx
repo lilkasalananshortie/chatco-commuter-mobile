@@ -42,6 +42,8 @@ export const CommuterBottomNav: React.FC<CommuterBottomNavProps> = ({
   const navItems: {
     id: CommuterTab;
     label: string;
+    /** Read by screen readers when the visible label was shortened to fit. */
+    fullLabel?: string;
     icon: keyof typeof Ionicons.glyphMap;
     activeIcon: keyof typeof Ionicons.glyphMap;
   }[] = [
@@ -52,8 +54,15 @@ export const CommuterBottomNav: React.FC<CommuterBottomNavProps> = ({
       activeIcon: "home",
     },
     {
+      id: "fare",
+      label: "Fare",
+      icon: "calculator-outline",
+      activeIcon: "calculator",
+    },
+    {
       id: "lostfound",
-      label: "Lost & Found",
+      label: "Lost Items",
+      fullLabel: "Lost & Found",
       icon: "search-outline",
       activeIcon: "search",
     },
@@ -148,7 +157,7 @@ export const CommuterBottomNav: React.FC<CommuterBottomNavProps> = ({
               style={styles.tabItem}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
-              accessibilityLabel={`${item.label}${badgeCount > 0 ? `, ${badgeCount} unread` : ""}`}
+              accessibilityLabel={`${item.fullLabel ?? item.label}${badgeCount > 0 ? `, ${badgeCount} unread` : ""}`}
             >
               {/* The blue circular highlight slides between tabs like the web nav. */}
               <View
@@ -178,6 +187,8 @@ export const CommuterBottomNav: React.FC<CommuterBottomNavProps> = ({
                   isActive ? styles.activeTabLabel : styles.inactiveTabLabel,
                 ]}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
               >
                 {item.label}
               </Text>

@@ -84,6 +84,15 @@ test("Feedback highlights its bottom tab while open and restores the previous ta
   expect(render().find(e => e.type === "Nav")!.props.activeTab).toBe("rewards");
 });
 
+test("the Fare tab opens the existing fare screen", () => {
+  (commuterService.getProfile as jest.Mock).mockResolvedValue({ profile: { first_name: "Owner" } });
+  render().find(e => e.type === "Login")!.props.onLoginSuccess(user, "token");
+  expect(render().some(e => e.type === "Fare")).toBe(false);
+  render().find(e => e.type === "Nav")!.props.onTabChange("fare");
+  expect(render().some(e => e.type === "Fare")).toBe(true);
+  expect(render().some(e => e.type === "Dashboard")).toBe(false);
+});
+
 test("home bell opens the web-sourced Updates section", () => {
   (commuterService.getProfile as jest.Mock).mockResolvedValue({ profile: { first_name: "Owner" } });
   render().find(e => e.type === "Login")!.props.onLoginSuccess(user, "token");

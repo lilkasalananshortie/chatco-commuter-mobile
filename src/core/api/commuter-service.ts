@@ -158,6 +158,8 @@ export const commuterService = {
   // Hail / "Pick Me Up"
   async sendHail(data: {
     vehicle_id: string;
+    /** The commuter's route. Required: the server refuses a hail without it. */
+    trip_direction: "FORWARD" | "REVERSE";
     commuter_lat?: number;
     commuter_lng?: number;
     pickup_name?: string;
@@ -171,6 +173,7 @@ export const commuterService = {
       vehicle_id: data.vehicle_id,
       commuter_lat: lat,
       commuter_lng: lng,
+      trip_direction: data.trip_direction,
     };
     const res = await post<any>("/mobile/commuter/hail", payload);
     return {
@@ -486,16 +489,12 @@ export const commuterService = {
         itemName: r.item_name || r.title || "Found Item",
         category: (r.category || "OTHER").toUpperCase(),
         description: r.description || "No description available.",
-        imageUrl: r.image_url || r.imageUrl || null,
-        image_url: r.image_url || r.imageUrl || null,
         plateNumber: r.plate_number || null,
         driverName: r.driver_name || null,
         conductorName: r.conductor_name || null,
-        estimatedTimeLost: r.estimated_time_lost || null,
         found_at: r.found_at || r.created_at,
         datePosted: r.created_at || r.found_at,
         claimableUntil: r.claimable_until || null,
-        photos: (r.photos || []).map((photo: any) => ({ id: String(photo.id), url: photo.url })).filter((photo: any) => photo.url),
         status: (r.status || "AVAILABLE").toUpperCase(),
         is_watched: Boolean(r.is_watched),
       })),
@@ -571,15 +570,12 @@ export const commuterService = {
               itemName: r.item.item_name || r.item.title || "Item",
               category: (r.item.category || "OTHER").toUpperCase(),
               description: r.item.description || "",
-              imageUrl: r.item.image_url,
-              image_url: r.item.image_url,
               plateNumber: r.item.plate_number,
               driverName: r.item.driver_name,
               conductorName: r.item.conductor_name,
               status: (r.item.status || "AVAILABLE").toUpperCase(),
                datePosted: r.item.created_at || r.item.found_at,
                claimableUntil: r.item.claimable_until || null,
-               photos: (r.item.photos || []).map((photo: any) => ({ id: String(photo.id), url: photo.url })).filter((photo: any) => photo.url),
             }
           : null,
       })),
@@ -627,15 +623,11 @@ export const commuterService = {
             itemName: r.item_name || r.title || "Found Item",
             category: (r.category || "OTHER").toUpperCase(),
             description: r.description || "No description available.",
-            imageUrl: r.image_url || null,
-            image_url: r.image_url || null,
             plateNumber: r.plate_number || null,
             driverName: r.driver_name || null,
             conductorName: r.conductor_name || null,
-            estimatedTimeLost: r.estimated_time_lost || null,
             datePosted: r.created_at || r.found_at,
             claimableUntil: r.claimable_until || null,
-            photos: (r.photos || []).map((photo: any) => ({ id: String(photo.id), url: photo.url })).filter((photo: any) => photo.url),
             status: (r.status || "AVAILABLE").toUpperCase(),
             is_watched: true,
           };

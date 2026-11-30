@@ -12,7 +12,7 @@ jest.mock("../../../shared/ui/BrandText", () => ({ Text: "Text" }));
 jest.mock("../../../core/theme/ThemeProvider", () => ({ useCommuterTheme: () => ({ isLight: false }) }));
 jest.mock("../../../core/api/commuter-service", () => ({ commuterService: { getFareMatrix: jest.fn() } }));
 function walk(node: any): any[] { if (Array.isArray(node)) return node.flatMap(walk); if (!React.isValidElement(node)) return []; return [node, ...walk((node.props as any).children)]; }
-function render(options = {}) { mockIndex = 0; return walk(FareScreen(options)); }
+function render() { mockIndex = 0; return walk(FareScreen()); }
 function press(label: string) { render().find(node => node.props.accessibilityLabel === label)!.props.onPress(); }
 beforeEach(() => {
   mockStates = []; render();
@@ -21,14 +21,12 @@ beforeEach(() => {
     { id: "b", name: "Beta", pointNumber: 8, regularFare: 40, discountedFare: 32 },
   ] }); mockStates[1] = false;
 });
-test("calculator opens its pickup controls by default with a centered toggle and plain X", () => {
-  const close = jest.fn();
-  const tree = render({ onClose: close });
+test("calculator opens its pickup controls by default with a centered toggle and no close button", () => {
+  const tree = render();
   const toggle = tree.find(node => node.props.accessibilityLabel === "Toggle route panel")!;
   expect(toggle.props.accessibilityState.expanded).toBe(true);
   expect(toggle.props.style).toMatchObject({ alignItems: "center", justifyContent: "center", width: "100%" });
-  tree.find(node => node.props.accessibilityLabel === "Close Fare Matrix")!.props.onPress();
-  expect(close).toHaveBeenCalledTimes(1);
+  expect(tree.some(node => node.props.accessibilityLabel === "Close Fare Matrix")).toBe(false);
   expect(tree.filter(node => node.props.accessibilityRole === "header").map(node => node.props.children)).toEqual(["Fare Calculator"]);
 });
 test("point expands sub-stops and landmark selection advances to drop-off", () => {

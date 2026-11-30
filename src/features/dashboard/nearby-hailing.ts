@@ -1,6 +1,7 @@
 import type { VehicleLocation } from "../../core/domain/types";
 import { distanceMeters, PICKUP_RADIUS_METERS } from "./route-data";
-import { distanceToRouteMeters } from "./trip-direction";
+import type { SentHail } from "./sent-hail";
+import { distanceToRouteMeters, toTripDirection, type TripDirection } from "./trip-direction";
 
 export function unavailableHailReason(
   gpsStatus: "loading" | "available" | "denied" | "unavailable",
@@ -22,10 +23,25 @@ export interface NearbyHailableVehicle {
   etaMinutes: number;
 }
 
-/** Whether any live unit is within 1 km. Full or on-break units still count, so capacity alone never stops a hail. */
+export function vehicleId(vehicle: VehicleLocation): string {
+  return String(vehicle.vehicle_id || vehicle.id || "");
+}
+
+/** The nearby units running the commuter's route: the only ones they can hail. */
+export function onRoute(nearby: NearbyHailableVehicle[], route: TripDirection): NearbyHailableVehicle[] {
+  return nearby.filter(({ vehicle }) => toTripDirection(vehicle.trip_direction) === route);
+}
+
+/**
+ * Whether a live unit within 1 km keeps a hail open: one on its route now, or
+ * one that matched when it was sent, even if its conductor switched since.
+ * When `sent` is unknown (the app was reopened), any unit counts. Full units
+ * never do; on-break ones still do.
+ */
 export function hasVehicleInHailRange(
   vehicles: VehicleLocation[],
   userLocation: { latitude: number; longitude: number } | null | undefined,
+  sent: SentHail | null,
   now = Date.now(),
 ): boolean {
   if (!userLocation) return false;
@@ -36,6 +52,9 @@ export function hasVehicleInHailRange(
     const age = now - updatedAt;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude === 0 && longitude === 0) return false;
     if (!Number.isFinite(updatedAt) || age < 0 || age > HAIL_LOCATION_MAX_AGE_MS) return false;
+    const capacity = String(vehicle.capacity_status ?? (vehicle as any).vehicle_capacity_status ?? "");
+    if (capacity.toUpperCase() === "FULL") return false;
+    if (sent && toTripDirection(vehicle.trip_direction) !== sent.route && !sent.unitIds.includes(vehicleId(vehicle))) return false;
     const distance = distanceMeters(userLocation, { latitude, longitude });
     return Number.isFinite(distance) && distance <= PICKUP_RADIUS_METERS;
   });

@@ -17,13 +17,14 @@ import type { User, CommuterProfile, CommuterTab, Trip } from "./src/core/domain
 // UI Components
 import { CommuterBottomNav } from "./src/shared/ui/CommuterBottomNav";
 
-// Screens (5 commuter tabs + Onboarding + Splash)
+// Screens (6 commuter tabs + Onboarding + Splash)
 import { OnboardingScreen, ONBOARDING_STORAGE_KEY } from "./src/features/onboarding/OnboardingScreen";
 import { LoginScreen } from "./src/features/auth/LoginScreen";
 import { RegisterScreen } from "./src/features/auth/RegisterScreen";
 import { SetNewPasswordScreen } from "./src/features/auth/SetNewPasswordScreen";
 import { DashboardScreen } from "./src/features/dashboard/DashboardScreen";
 import { clearReleasedHails } from "./src/features/dashboard/useHailCooldown";
+import { FareScreen } from "./src/features/fare/FareScreen";
 import { LostFoundScreen } from "./src/features/lostfound/LostFoundScreen";
 import { RewardsScreen } from "./src/features/rewards/RewardsScreen";
 import { FeedbackScreen } from "./src/features/feedback/FeedbackScreen";
@@ -49,6 +50,7 @@ import { useDiscountApplication } from "./src/features/discount-application/useD
 
 const renewalBackLabels: Record<CommuterTab, string> = {
   home: "Home",
+  fare: "Fare",
   lostfound: "Lost & Found",
   rewards: "Rewards & Updates",
   feedback: "Feedback",
@@ -92,7 +94,7 @@ function MainApp() {
   const [animateRegisterEntrance, setAnimateRegisterEntrance] = useState(false);
   const [animateLoginEntrance, setAnimateLoginEntrance] = useState(false);
 
-  // Navigation state — five commuter tabs; the fare calculator opens from Home.
+  // Navigation state — six commuter tabs, as in the web bottom nav.
   const [activeTab, setActiveTab] = useState<CommuterTab>("home");
   const [routeNoticeDismissed, setRouteNoticeDismissed] = useState(false);
   const [feedbackTargetTrip, setFeedbackTargetTrip] = useState<Trip | null>(null);
@@ -473,6 +475,7 @@ function MainApp() {
                 onNavigateToFeedback={handleNavigateToFeedback}
               />
             )}
+            {activeTab === "fare" && <FareScreen />}
             {activeTab === "lostfound" && <LostFoundScreen />}
             {activeTab === "rewards" && (
               <RewardsScreen

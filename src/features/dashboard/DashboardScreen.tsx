@@ -19,12 +19,16 @@ import * as Location from "expo-location";
 import { commuterColors } from "../../core/theme/colors";
 import { CommuterLiveMap } from "./CommuterLiveMap";
 import { NearbyUnitsCard } from "./NearbyUnitsCard";
-import { FareSheet } from "../fare/FareSheet";
 import { PaymentHistoryModal } from "./PaymentHistoryModal";
 import { commuterService } from "../../core/api/commuter-service";
 import type { HailRequest, VehicleLocation, Trip, CommuterProfile, User } from "../../core/domain/types";
 import { usePublishedRoute } from "./usePublishedRoute";
-import { getNearbyHailableVehicles, hasVehicleInHailRange, unavailableHailReason } from "./nearby-hailing";
+import { getNearbyHailableVehicles, hasVehicleInHailRange, onRoute, unavailableHailReason, vehicleId } from "./nearby-hailing";
+import { findSentHail, rememberSentHail } from "./sent-hail";
+import { tripTerminals, type TripDirection } from "./trip-direction";
+import { useCommuterRoute } from "./useCommuterRoute";
+import { HailRouteConfirmModal } from "./HailRouteConfirmModal";
+import { TripDirectionButton, TripDirectionModal } from "./TripDirectionModal";
 import { useHailCooldown } from "./useHailCooldown";
 import { MascotMessage } from "../../shared/ui/MascotMessage";
 import { getMascotErrorState } from "../../shared/ui/mascot-error";
@@ -102,7 +106,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const notifiedVehicles = useRef(new Set<string>());
   const hailBottom = hailDockBottom(viewportHeight, sheetHeight, insets.top, showSheet);
   const reduceMotion = useReducedMotion();
-  const [showFareSheet, setShowFareSheet] = useState(false);
   const [gcashCardSize, setGcashCardSize] = useState({ width: 0, height: 0 });
   const publishedRoute = usePublishedRoute();
   const sheetTranslateY = useRef(new Animated.Value(0)).current;
@@ -110,6 +113,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const hailHoldProgress = useRef(new Animated.Value(0)).current;
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
   const [dismissedHailNotice, setDismissedHailNotice] = useState<string | null>(null);
+  const { route: commuterRoute, ready: routeReady, saveRoute } = useCommuterRoute();
+  const [showRoute, setShowRoute] = useState(false);
+  const [confirmingHail, setConfirmingHail] = useState(false);
+  const routeLocked = hailPending || activeHail !== null;
 
   useEffect(() => { void preloadDashboardSounds(); }, []);
 
@@ -289,9 +296,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     () => getNearbyHailableVehicles(vehicles, userLocation),
     [userLocation, vehicles],
   );
-  const nearestVehicleInfo = nearbyHailableVehicles[0] ?? null;
+  // Only units on the commuter's route can be hailed. nearbyHailableVehicles
+  // (both directions) still drives the cooldown, which ignores route switches.
+  const routeVehicles = useMemo(
+    () => routeReady ? onRoute(nearbyHailableVehicles, commuterRoute) : [],
+    [nearbyHailableVehicles, commuterRoute, routeReady],
+  );
+  const nearestVehicleInfo = routeVehicles[0] ?? null;
+  const onlyOtherRoute = routeReady && gpsStatus === "available" && routeVehicles.length === 0 && nearbyHailableVehicles.length > 0;
   const locationTrusted = vehiclesLoaded && gpsStatus === "available" && !!userLocation;
-  const inHailRange = useMemo(() => hasVehicleInHailRange(vehicles, userLocation), [vehicles, userLocation]);
+  const inHailRange = useMemo(
+    () => hasVehicleInHailRange(vehicles, userLocation, activeHail ? findSentHail(user?.id, activeHail) : null),
+    [vehicles, userLocation, activeHail, user?.id],
+  );
   const nearbyVehicleIds = useMemo(
     () => locationTrusted ? nearbyHailableVehicles.map(item => String(item.vehicle.vehicle_id || item.vehicle.id)) : null,
     [locationTrusted, nearbyHailableVehicles],
@@ -304,7 +321,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     : { title: `${releasedUnit} is no longer nearby`, message: "You can hail again now." };
 
   useEffect(() => {
-    const nearby = gpsStatus === "available" ? nearbyHailableVehicles : [];
+    const nearby = gpsStatus === "available" ? routeVehicles : [];
     const newlyNearby = newlyNearbyVehicle(nearby, notifiedVehicles.current);
     if (nearby.length === 0) setProximityNotice(null);
     if (newlyNearby) {
@@ -312,7 +329,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       setProximityNotice({ title: "E-CHATCO Jeep Nearby!", message: `${plate} is ${newlyNearby.distanceMeters}m away. Get ready to board!` });
       void playDashboardSound("nearby");
     }
-  }, [gpsStatus, nearbyHailableVehicles]);
+  }, [gpsStatus, routeVehicles]);
 
   useEffect(() => {
     if (!proximityNotice) return;
@@ -330,7 +347,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
 
   const canHail = gpsStatus === "available" && nearestVehicleInfo !== null;
-  const unavailableReason = useMemo(() => unavailableHailReason(gpsStatus, userLocation, publishedRoute.coordinates), [gpsStatus, userLocation, publishedRoute.coordinates]);
+  const unavailableReason = useMemo(
+    () => onlyOtherRoute ? "other-route" : unavailableHailReason(gpsStatus, userLocation, publishedRoute.coordinates),
+    [onlyOtherRoute, gpsStatus, userLocation, publishedRoute.coordinates],
+  );
 
   // Capacity alone does not cancel a server-owned hail.
   useEffect(() => {
@@ -387,39 +407,48 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     }
   };
 
-  // Handle hail toggle and confirm a successfully created request with the web cue.
-  const handleToggleHail = async () => {
-    if (hailBusy.current || (!activeHail && inCooldown)) return;
-    if (activeHail) {
-      await cancelActiveHail(activeHail);
+  const handleCancelHail = async () => {
+    if (hailBusy.current || !activeHail) return;
+    await cancelActiveHail(activeHail);
+  };
+
+  // A completed hold never sends a hail by itself; the commuter confirms their route first.
+  const askHailRoute = () => {
+    if (hailBusy.current || activeHail || inCooldown || !canHail) return;
+    setConfirmingHail(true);
+  };
+
+  const handleSaveRoute = (next: TripDirection) => {
+    // A hail can be restored while the route popup is already open.
+    if (hailBusy.current || routeLocked) throw new Error("You can't change your route during an active hail.");
+    saveRoute(next);
+  };
+
+  // Send the confirmed hail, then play the web cue once it is created.
+  const confirmHail = async () => {
+    setConfirmingHail(false);
+    if (hailBusy.current || activeHail || inCooldown) return;
+
+    if (gpsStatus !== "available" || !userLocation) {
+      setHailError("Your location is unavailable. Turn it on and try again.");
       return;
     }
-    hailMutation.current++;
 
-    if (isUnitOnBreak) {
-      setHailError("Vehicle is currently on break. Nearest active unit will be hailed.");
+    // Check again: units can leave, fill up, go on break, switch route or go
+    // stale while the question is open.
+    const matches = routeReady ? onRoute(getNearbyHailableVehicles(vehicles, userLocation), commuterRoute) : [];
+    if (!matches[0]) {
+      setHailError("No unit on your route is available to hail right now.");
       return;
     }
 
-    if (isUnitFull) {
-      setHailError("Unit is currently at maximum capacity. Please hail the next approaching unit.");
-      return;
-    }
-
-    if (!userLocation || !canHail || !nearestVehicleInfo?.vehicle) {
-      setHailError("Move within 1km of a conductor unit to hail.");
-      return;
-    }
-
-    const vehicleId =
-      nearestVehicleInfo.vehicle.vehicle_id ||
-      nearestVehicleInfo.vehicle.id;
-
-    if (!vehicleId) {
+    const targetId = vehicleId(matches[0].vehicle);
+    if (!targetId) {
       setHailError("Cannot identify vehicle unit. Please refresh.");
       return;
     }
 
+    hailMutation.current++;
     hailBusy.current = true;
     setHailPending(true);
     setHailError(null);
@@ -427,7 +456,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     clearReleasedNotice();
     try {
       const hail = await commuterService.sendHail({
-        vehicle_id: vehicleId,
+        vehicle_id: targetId,
+        trip_direction: commuterRoute,
         commuter_lat: userLocation.latitude,
         commuter_lng: userLocation.longitude,
         pickup_name: "Commuter GPS Location",
@@ -435,6 +465,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         longitude: userLocation.longitude,
         passenger_count: 1,
       });
+      // Before the hail becomes active, so auto-stop already knows its matches.
+      rememberSentHail(user?.id, hail, { route: commuterRoute, unitIds: matches.map(match => vehicleId(match.vehicle)) });
       setActiveHail(hail);
       setHailTimerSeconds(hailSecondsRemaining(hail));
       if (Platform.OS !== "web") Vibration.vibrate(Platform.OS === "android" ? [0, 100, 50, 100] : [100, 50, 100]);
@@ -483,18 +515,24 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     return () => { active = false; poll.stop(); };
   }, [user?.id, finishAcceptedHail, syncHail]);
 
-  // Stop a waiting hail once no unit is within 1 km. Needs a trusted reading, so
+  // Once a hail is active or accepted there is nothing left to confirm.
+  useEffect(() => {
+    if (activeHail || inCooldown) setConfirmingHail(false);
+  }, [activeHail, inCooldown]);
+
+  // Stop a waiting hail once no unit on its route, and none it was sent to, is
+  // within 1 km (see hasVehicleInHailRange). Needs a trusted reading, so
   // a GPS drop or a list still loading after a tab change cannot cancel it.
   useEffect(() => {
     if (!activeHail || activeHail.status !== "PENDING" || !locationTrusted || inHailRange) return;
     if (hailBusy.current || outOfRangeStop.current === activeHail.id) return;
     outOfRangeStop.current = activeHail.id;
-    void cancelActiveHail(activeHail, "Hail stopped — you moved out of range of all nearby units.");
+    void cancelActiveHail(activeHail, "Hail stopped — no unit on your route is in range anymore.");
     // cancelActiveHail is rebuilt each render and only uses stable setters and refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeHail, locationTrusted, inHailRange]);
 
-  const hailHold = useHoldToConfirm(() => { void handleToggleHail(); }, canHail && !activeHail && !hailPending && !inCooldown);
+  const hailHold = useHoldToConfirm(askHailRoute, canHail && !activeHail && !hailPending && !inCooldown);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -726,7 +764,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
 
 
-            {gpsStatus === "available" && <NearbyUnitsCard key={nearbyHailableVehicles.length ? "available" : unavailableReason} vehicles={nearbyHailableVehicles} unavailableReason={unavailableReason} dismissed={unavailableReason === "out-of-range" && routeNoticeDismissed} onDismiss={unavailableReason === "out-of-range" ? onDismissRouteNotice : undefined} />}
+            {gpsStatus === "available" && <NearbyUnitsCard key={routeVehicles.length ? "available" : unavailableReason} vehicles={routeVehicles} unavailableReason={unavailableReason} dismissed={unavailableReason === "out-of-range" && routeNoticeDismissed} onDismiss={unavailableReason === "out-of-range" ? onDismissRouteNotice : undefined} />}
 
 
             {gpsStatus === "available" && isUnitFull && (
@@ -812,7 +850,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </TouchableOpacity>
             </View>
 
-            {/* Share Ride action */}
+            {/* Share Ride and the commuter's route */}
             <View style={styles.quickActionsGrid}>
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -822,10 +860,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <WebIcon name="share-ride" size={16} color={isLight ? "#1A5FB4" : "#93C5FD"} style={{ marginRight: 8 }} />
                 <Text style={[styles.quickActionText, { color: isLight ? "#374151" : "rgba(255,255,255,0.7)" }]}>Share Ride</Text>
               </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Fare Matrix" onPress={() => setShowFareSheet(true)} style={styles.quickActionBtn}>
-                <Ionicons name="calculator-outline" size={16} color={isLight ? "#1A5FB4" : "#93C5FD"} style={{ marginRight: 8 }} />
-                <Text style={[styles.quickActionText, { color: colors.textSecondary }]}>Fare Matrix</Text>
-              </TouchableOpacity>
+              <TripDirectionButton destination={tripTerminals(commuterRoute)[1]} disabled={routeLocked || !routeReady} onPress={() => setShowRoute(true)} />
             </View>
           </ScrollView>
         </Animated.View>
@@ -838,9 +873,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             disabled={hailPending || inCooldown || (!activeHail && !canHail)}
             onPressIn={hailHold.start}
             onPressOut={hailHold.cancel}
-            onPress={() => { const justConfirmed = hailHold.consumeCompleted(); if (activeHail && !justConfirmed) void handleToggleHail(); }}
+            onPress={() => { const justConfirmed = hailHold.consumeCompleted(); if (activeHail && !justConfirmed) void handleCancelHail(); }}
             accessibilityActions={inCooldown ? [] : [{ name: "activate", label: activeHail ? "Cancel hail" : "Confirm hail" }]}
-            onAccessibilityAction={event => { if (event.nativeEvent.actionName === "activate" && !hailPending && !inCooldown) void handleToggleHail(); }}
+            onAccessibilityAction={event => { if (event.nativeEvent.actionName !== "activate" || hailPending || inCooldown) return; if (activeHail) void handleCancelHail(); else askHailRoute(); }}
             style={[
               styles.hailCircleBtn,
               activeHail
@@ -910,6 +945,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               ? "Locating..."
               : unavailableReason === "denied" || unavailableReason === "unavailable"
               ? "No GPS"
+              : unavailableReason === "other-route"
+              ? "Other route"
               : unavailableReason === "out-of-range"
               ? "Too far"
               : "No nearby units"}
@@ -920,7 +957,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           reason={unavailableReason}
           onRetry={() => void requestGps()} /></View>}
 
-      <FareSheet visible={showFareSheet} onClose={() => setShowFareSheet(false)} />
+      <HailRouteConfirmModal visible={confirmingHail} route={commuterRoute} onCancel={() => setConfirmingHail(false)} onConfirm={() => void confirmHail()} />
+      {showRoute && <TripDirectionModal direction={commuterRoute} onClose={() => setShowRoute(false)} onSave={handleSaveRoute} />}
       {/* Payment History Modal */}
       <PaymentHistoryModal
         visible={showHistoryModal}

@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 
-import { getNearbyHailableVehicles, hasVehicleInHailRange, unavailableHailReason } from "../nearby-hailing";
+import { getNearbyHailableVehicles, hasVehicleInHailRange, onRoute, unavailableHailReason } from "../nearby-hailing";
 import { distanceToRouteMeters } from "../trip-direction";
 import type { VehicleLocation } from "../../../core/domain/types";
 
@@ -61,10 +61,35 @@ test("missing, denied, or invalid GPS cannot be confused with no nearby units", 
   expect(unavailableHailReason("available", commuter, [])).toBe("unavailable");
 });
 
-test("a full unit still counts as in range, but a far or stale unit does not", () => {
-  expect(hasVehicleInHailRange([vehicle({ capacity_status: "FULL" })], commuter, now)).toBe(true);
-  expect(hasVehicleInHailRange([vehicle({ latitude: 15.2 })], commuter, now)).toBe(false);
-  expect(hasVehicleInHailRange([vehicle({ updated_at: new Date(now - 11 * 60_000).toISOString() })], commuter, now)).toBe(false);
-  expect(hasVehicleInHailRange([], commuter, now)).toBe(false);
-  expect(hasVehicleInHailRange([vehicle()], null, now)).toBe(false);
+test("only units on the commuter's route can be hailed, nearest first", () => {
+  const nearby = getNearbyHailableVehicles([
+    vehicle({ vehicle_id: "far-reverse", longitude: 120.8372, trip_direction: "REVERSE" }),
+    vehicle({ vehicle_id: "nearest-forward", trip_direction: "FORWARD" }),
+    vehicle({ vehicle_id: "near-reverse", longitude: 120.8350, trip_direction: "REVERSE" }),
+    vehicle({ vehicle_id: "full-reverse", trip_direction: "REVERSE", capacity_status: "FULL" }),
+  ], commuter, now);
+  expect(onRoute(nearby, "REVERSE").map(item => item.vehicle.vehicle_id)).toEqual(["near-reverse", "far-reverse"]);
+  expect(onRoute(nearby, "FORWARD").map(item => item.vehicle.vehicle_id)).toEqual(["nearest-forward"]);
+});
+
+test("a far, stale, or full unit never keeps a hail open", () => {
+  for (const sent of [null, { route: "FORWARD", unitIds: ["unit-1"] } as const]) {
+    expect(hasVehicleInHailRange([vehicle()], commuter, sent, now)).toBe(true);
+    expect(hasVehicleInHailRange([vehicle({ capacity_status: "FULL" })], commuter, sent, now)).toBe(false);
+    expect(hasVehicleInHailRange([vehicle({ latitude: 15.2 })], commuter, sent, now)).toBe(false);
+    expect(hasVehicleInHailRange([vehicle({ updated_at: new Date(now - 11 * 60_000).toISOString() })], commuter, sent, now)).toBe(false);
+    expect(hasVehicleInHailRange([], commuter, sent, now)).toBe(false);
+    expect(hasVehicleInHailRange([vehicle()], null, sent, now)).toBe(false);
+  }
+});
+
+test("an original match keeps a hail open after its conductor switches route", () => {
+  const sent = { route: "FORWARD", unitIds: ["unit-1"] } as const;
+  expect(hasVehicleInHailRange([vehicle({ trip_direction: "REVERSE" })], commuter, sent, now)).toBe(true);
+  expect(hasVehicleInHailRange([vehicle({ vehicle_id: "other", trip_direction: "REVERSE" })], commuter, sent, now)).toBe(false);
+  expect(hasVehicleInHailRange([vehicle({ vehicle_id: "other", trip_direction: "FORWARD" })], commuter, sent, now)).toBe(true);
+});
+
+test("after the app is reopened, a unit in either direction keeps a hail open", () => {
+  expect(hasVehicleInHailRange([vehicle({ vehicle_id: "other", trip_direction: "REVERSE" })], commuter, null, now)).toBe(true);
 });

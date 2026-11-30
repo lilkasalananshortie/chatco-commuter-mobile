@@ -35,11 +35,10 @@ export function LostFoundSkeleton({ claims = false }: { claims?: boolean }) {
           <View style={{ gap: 8 }}>{bar(64, 12)}{bar(112, 20)}</View>
           <View style={{ flexDirection: "row", gap: 10, overflow: "hidden" }}>
             {Array.from({ length: tiles }, (_, index) => <View key={index} testID="found-item-skeleton" style={{ width: width < 640 ? "44%" : "31%", flexShrink: 0, borderRadius: 8, borderWidth: 1, borderColor: border, backgroundColor: surface, overflow: "hidden" }}>
-              <Animated.View style={{ width: "100%", aspectRatio: 4 / 3, backgroundColor: fill, opacity: pulse }} />
-              <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12, gap: 8 }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between" }}>{bar(48, 10)}{bar(56, 10)}</View>
-                {bar("80%", 14)}{bar("50%", 12)}
-              </View>
+              <Animated.View style={{ padding: 12, gap: 8, opacity: pulse }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>{bar(32, 32)}{bar(56, 10)}</View>
+                {bar("50%", 12)}{bar("80%", 14)}
+              </Animated.View>
               <View style={{ marginHorizontal: 12, borderTopWidth: 1, borderStyle: "dashed", borderColor: border }} />
               <View style={{ flexDirection: "row", gap: 8, padding: 12 }}><View style={{ flex: 1, height: 36, borderRadius: 6, backgroundColor: fill }} /><View style={{ width: 36, height: 36, borderRadius: 6, backgroundColor: fill }} /></View>
             </View>)}

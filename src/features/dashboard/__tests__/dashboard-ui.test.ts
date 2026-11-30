@@ -8,6 +8,7 @@ test.each(["denied", "unavailable"] as const)("hail help provides actionable cop
 test("hail help distinguishes route distance from unavailable nearby units", () => {
   expect(hailHint("out-of-range").message).toMatch(/within 1 km of the jeep route/);
   expect(hailHint("no-nearby-units").message).toMatch(/near the route, but no available jeep/);
+  expect(hailHint("other-route").message).toMatch(/going the other way/);
 });
 
 test.each([[844, 0, 24, true], [320, 500, 24, true], [400, 900, 0, true], [844, 80, 24, false]] as const)("hail dock remains in viewport %s with panel height %s", (height, sheet, safeTop, expanded) => {

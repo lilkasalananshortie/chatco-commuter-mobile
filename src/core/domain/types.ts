@@ -183,16 +183,12 @@ export interface LostItem {
   location_found?: string | null;
   unit_number?: string | null;
   status: "REPORTED" | "VERIFIED" | "CLAIMED" | "RETURNED" | "UNCLAIMED" | "AVAILABLE" | "APPROVED" | "RELEASED" | "CLOSED" | "EXPIRED";
-  image_url?: string | null;
-  imageUrl?: string | null;
   itemName?: string;
   plateNumber?: string | null;
   driverName?: string | null;
   conductorName?: string | null;
-  estimatedTimeLost?: string | null;
   datePosted?: string | null;
   claimableUntil?: string | null;
-  photos?: { id: string; url: string }[];
   is_watched?: boolean;
 }
 
@@ -241,5 +237,5 @@ export interface ResolvedCrew {
   routeTitle?: string | null;
 }
 
-export type CommuterTab = "home" | "lostfound" | "rewards" | "feedback" | "profile";
+export type CommuterTab = "home" | "fare" | "lostfound" | "rewards" | "feedback" | "profile";
 
