@@ -51,14 +51,6 @@ cd chatco-commuter-mobile
 npm install
 ```
 
-### Environment Configuration
-
-Create a `.env` file in the root directory:
-
-```env
-EXPO_PUBLIC_API_URL=https://api.chatco.online
-NEXT_PUBLIC_CARTO_API_KEY=cb1_2dut_1_0bf5bd46e8782ff0b7ba6f38
-```
 
 ### Running the App
 
