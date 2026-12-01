@@ -42,7 +42,6 @@ export async function pickProfilePhoto(): Promise<ProfilePhoto | null> {
   if (!asset.mimeType) throw new Error("The photo format could not be identified. Choose a JPG, PNG or WebP photo.");
   if (!asset.width || !asset.height) throw new Error("The photo dimensions could not be read. Choose another photo.");
   if (asset.width > 4096 || asset.height > 4096) throw new Error("Choose a photo no larger than 4096 × 4096 pixels.");
-  const photo = { uri: asset.uri, name: asset.fileName ?? "profile-photo.jpg", type: asset.mimeType, width: asset.width, height: asset.height, size: asset.fileSize, file: asset.file };
-  validateProfilePhoto(photo);
-  return photo;
+  // Size and type are validated on the cropped JPEG; Android's fileSize describes the untouched gallery original.
+  return { uri: asset.uri, name: asset.fileName ?? "profile-photo.jpg", type: asset.mimeType, width: asset.width, height: asset.height, size: asset.fileSize, file: asset.file };
 }

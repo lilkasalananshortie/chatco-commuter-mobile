@@ -29,6 +29,11 @@ test("selection keeps the uncropped dimensions for the in-app adjustment step", 
   expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledWith(expect.objectContaining({ allowsEditing: false }));
 });
 
+test("a large gallery original can still reach the crop step", async () => {
+  (ImagePicker.launchImageLibraryAsync as jest.Mock).mockResolvedValue({ canceled: false, assets: [{ uri: "file:///photo.heic", mimeType: "image/heic", width: 4000, height: 3000, fileSize: 8 * 1024 * 1024 }] });
+  expect(await pickProfilePhoto()).toMatchObject({ uri: "file:///photo.heic", width: 4000, height: 3000 });
+});
+
 test.each(["image/gif", "image/svg+xml", "application/pdf", ""])('rejects unsupported type %s', async type => {
   await expect(profilePhotoForm({ uri: "file:///photo", name: "photo", type })).rejects.toThrow("JPG, PNG or WebP");
 });
