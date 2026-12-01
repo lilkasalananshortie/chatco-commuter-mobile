@@ -22,3 +22,6 @@ android/
 ios/
 .vscode/
 .env.*
+
+# Built APKs stay on this computer.
+*.apk
